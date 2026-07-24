@@ -1,0 +1,58 @@
+name: Keep Streamlit app awake
+
+# Runs every 2 hours. GitHub's free-tier scheduler delays jobs significantly
+# (actual gaps of 6-16 hours on a 6-hour schedule), so running every 2 hours
+# ensures visits happen at least every 4-6 hours in practice.
+#
+# on: push re-arms the schedule after any manual ghost-commit to main.
+# If the schedule ever stops (GitHub 60-day inactivity rule), just push to main.
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: true
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-playwright-1.45
+
+      - name: Cache Playwright browsers
+        id: cache-playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-1.45.0
+
+      - name: Install Playwright
+        run: pip install playwright==1.45.0
+
+      - name: Install Chromium (skip if cached)
+        if: steps.cache-playwright.outputs.cache-hit != 'true'
+        run: playwright install chromium --with-deps
+
+      - name: Install Chromium deps only (if cached)
+        if: steps.cache-playwright.outputs.cache-hit == 'true'
+        run: playwright install-deps chromium
+
+      - name: Visit the app
+        env:
+          APP_URL: https://corra-rates-analytics-platform-3ncvfa6f4pv2ytsc3pauy7.streamlit.app/
+        run: python .github/scripts/keep_awake.py
